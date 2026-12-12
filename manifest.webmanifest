@@ -1,0 +1,9 @@
+{
+  "name": "DIPLASA Pedidos",
+  "short_name": "DIPLASA",
+  "start_url": "./#tienda",
+  "display": "standalone",
+  "background_color": "#f2f5fa",
+  "theme_color": "#1b4386",
+  "icons": [{"src": "assets/logo.png", "sizes": "360x360", "type": "image/png", "purpose": "any"}]
+}

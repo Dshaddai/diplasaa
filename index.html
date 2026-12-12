@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DIPLASA · Pedidos y prospección</title>
+<meta name="claude:search" content="Prototipo de app para una distribuidora de desechables, bolsas y rafia. Tiene una tienda donde el cliente busca en el catálogo, repite su último pedido y elige recoger o envío; un panel de pedidos por estado; y un módulo de prospección con lista diaria de negocios, mensajes de WhatsApp listos y un embudo de efectividad. Parecido a un CRM sencillo con tienda de pick-up.">
+<meta name="theme-color" content="#1b4386">
+<link rel="icon" href="assets/logo.png">
+<link rel="apple-touch-icon" href="assets/logo.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div class="wrap top">
+    <a class="brand" href="#tienda"><img src="assets/logo.png" alt=""><span><b>DIPLASA</b><small>Plásticos, bolsas y desechables</small></span></a>
+    <nav aria-label="Secciones">
+      <a href="#tienda" data-v="tienda">Tienda</a>
+      <a href="#panel" data-v="panel">Pedidos <span class="badge" id="bNew" hidden></span></a>
+      <a href="#prospeccion" data-v="prospeccion">Prospección</a>
+    </nav>
+  </div>
+</header>
+<div class="demo">Prototipo: los datos se guardan solo en este navegador. Precios de referencia tomados de facturas 2026 (con IVA); confírmalos antes de publicar.</div>
+<main class="wrap" id="app"><p class="muted" style="padding:40px 0">Cargando catálogo…</p></main>
+<div class="bar" id="bar"><div class="wrap"><span id="barTxt"></span><button id="barGo">Ver mi pedido</button></div></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<dialog id="dlg"><div id="dlgBody"></div></dialog>
+<script src="app.js"></script>
+</body>
+</html>
