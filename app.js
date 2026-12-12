@@ -339,7 +339,7 @@ function ajustes() {
     <label class="f" for="cBase">Dirección pública de la app (para el link con seguimiento)</label><input type="text" id="cBase" placeholder="${esc(location.origin + location.pathname)}" value="${esc(S.cfg.base)}">
     <button class="ok" data-a="guardarCfg" style="margin-top:12px">Guardar</button></div>
   <div class="card" style="margin-top:12px"><h2>Importar otro código postal</h2>
-    <p class="small">Archivo CSV con columnas: nombre, tipo, tamano, telefono, calle, direccion, colonia, cp. Los negocios repetidos (mismo nombre y teléfono) no se duplican.</p>
+    <p class="small">Archivo CSV con al menos: nombre, tipo, tamano, telefono, calle, direccion, colonia, cp. Opcionales: lat, lng, maps, redes, descripcion, cat_principal, cat_secundaria, etapa, nota. Los repetidos (mismo nombre y teléfono) no se duplican: se actualizan. El CSV de respaldo se puede volver a subir aquí para recuperar tu avance.</p>
     <input type="file" id="csv" accept=".csv,text/csv"></div>
   <div class="card" style="margin-top:12px"><h2>Respaldo</h2><div class="row"><button class="ghost" data-a="exportar">Descargar prospectos (CSV)</button><button class="ghost" data-a="reiniciar">Reiniciar prototipo</button></div></div>`;
 }
@@ -370,21 +370,55 @@ function parseCSV(txt) {
     if (q) { if (ch === '"' && txt[i + 1] === '"') { c += '"'; i++; } else if (ch === '"') q = false; else c += ch; }
     else if (ch === '"') q = true; else if (ch === ',') { r.push(c); c = ''; } else if (ch === '\n' || ch === '\r') { if (ch === '\r' && txt[i + 1] === '\n') i++; r.push(c); rows.push(r); r = []; c = ''; } else c += ch; }
   if (c || r.length) { r.push(c); rows.push(r); }
-  const h = rows.shift().map(x => x.trim().toLowerCase());
+  const h = rows.shift().map(x => x.replace(/^\ufeff/, '').trim().toLowerCase());
   return rows.filter(x => x.some(Boolean)).map(x => Object.fromEntries(h.map((k, i) => [k, (x[i] || '').trim()])));
 }
+// Columnas del respaldo: se exportan y se vuelven a importar sin perder información
+const COLS = ['id', 'nombre', 'tipo', 'tamano', 'telefono', 'calle', 'direccion', 'colonia', 'cp', 'lat', 'lng', 'maps', 'redes', 'descripcion', 'cat_principal', 'cat_secundaria', 'cerrado', 'prioridad', 'etapa', 'enviado', 'nota'];
+const idCat = v => { if (!v) return ''; const x = v.trim().toLowerCase(); const c = CAT.cats.find(c => c.id === x || c.n.toLowerCase() === x); return c ? c.id : ''; };
+const tipoRed = u => /instagram/i.test(u) ? 'Instagram' : /facebook/i.test(u) ? 'Facebook' : /tiktok/i.test(u) ? 'TikTok' : 'Sitio web';
+function filaAProspecto(r, id) {
+  const redes = (r.redes || '').split(/\s+/).filter(u => /^https?:\/\//i.test(u)).map(u => ({t: tipoRed(u), u}));
+  const et = ETAPAS.findIndex(x => x.toLowerCase() === (r.etapa || '').trim().toLowerCase());
+  const p = {id, nombre: r.nombre, tipo: r.tipo || 'Restaurante', tamano: r.tamano || 'Chico', telefono: r.telefono || '', calle: r.calle || '', direccion: r.direccion || '', colonia: r.colonia || '', cp: r.cp || '',
+    desc: r.descripcion || r.desc || '', lat: parseFloat(r.lat) || null, lng: parseFloat(r.lng) || null, maps: r.maps || '', redes,
+    etapa: et >= 0 ? et : 0, hist: [], nota: r.nota || '', enviado: r.enviado || undefined};
+  const cp = idCat(r.cat_principal), cs = idCat(r.cat_secundaria);
+  if (cp) p.catP = cp; if (cs) p.catS = cs;
+  if (/^(s[ií]|true|1|cerrado)$/i.test((r.cerrado || '').trim())) p.cerrado = true;
+  return p;
+}
 function importar(lista) {
-  const ya = new Set(S.prospectos.map(p => (p.nombre + '|' + tel52(p.telefono)).toLowerCase()));
-  let n = 0, k = S.prospectos.length;
-  for (const r of lista) { if (!r.nombre) continue; const key = (r.nombre + '|' + tel52(r.telefono)).toLowerCase(); if (ya.has(key)) continue; ya.add(key);
-    const p = {id: r.id || 'p' + String(++k).padStart(4, '0'), nombre: r.nombre, tipo: r.tipo || 'Restaurante', tamano: r.tamano || 'Chico', telefono: r.telefono || '', calle: r.calle || '', direccion: r.direccion || '', colonia: r.colonia || '', cp: r.cp || '', desc: r.descripcion || r.desc || '', lat: parseFloat(r.lat) || null, lng: parseFloat(r.lng) || null, redes: r.redes ? [{t: /instagram/i.test(r.redes) ? 'Instagram' : /facebook/i.test(r.redes) ? 'Facebook' : 'Sitio web', u: r.redes}] : [], etapa: 0, hist: []};
-    p.score = score(p); S.prospectos.push(p); n++; }
-  save(); return n;
+  const clave = p => (p.nombre + '|' + tel52(p.telefono)).toLowerCase();
+  const porClave = new Map(S.prospectos.map(p => [clave(p), p]));
+  let nuevos = 0, act = 0, k = S.prospectos.length;
+  for (const r of lista) {
+    if (!r.nombre) continue;
+    const ex = porClave.get(clave(r));
+    if (ex) { // ya existe: se restauran avance y datos que traiga el respaldo
+      const n = filaAProspecto(r, ex.id); let cambio = false;
+      const actual = catProducto(ex);
+      if (n.catP && n.catP !== actual.principal) { ex.catP = n.catP; cambio = true; }
+      if (n.catS && n.catS !== actual.secundaria) { ex.catS = n.catS; cambio = true; }
+      for (const f of ['desc', 'lat', 'lng', 'maps', 'nota', 'enviado', 'cerrado']) if (n[f] && n[f] !== ex[f]) { ex[f] = n[f]; cambio = true; }
+      if (n.redes.length) { const conocidas = new Set((ex.redes || []).map(x => x.u)); const extra = n.redes.filter(x => !conocidas.has(x.u)); if (extra.length) { ex.redes = (ex.redes || []).concat(extra); cambio = true; } }
+      if (n.etapa > ex.etapa) { ex.hist = (ex.hist || []).concat({e: n.etapa, f: hoyISO()}); ex.etapa = n.etapa; cambio = true; }
+      if (cambio) act++;
+      continue;
+    }
+    let id = r.id && !S.prospectos.some(p => p.id === r.id) ? r.id : null;
+    while (!id || S.prospectos.some(p => p.id === id)) id = 'p' + String(++k).padStart(4, '0');
+    const p = filaAProspecto(r, id); p.score = score(p); S.prospectos.push(p); porClave.set(clave(p), p); nuevos++;
+  }
+  S.prospectos.forEach(p => p.score = score(p));
+  save(); return {nuevos, act};
 }
 function exportar() {
-  const cols = ['id', 'nombre', 'tipo', 'tamano', 'telefono', 'calle', 'direccion', 'colonia', 'cp'], q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-  const txt = [cols.concat(['prioridad', 'etapa', 'enviado', 'nota']).join(',')].concat(S.prospectos.map(p => cols.map(c => q(p[c])).concat([p.score, q(ETAPAS[p.etapa]), q(p.enviado || ''), q(p.nota || '')]).join(','))).join('\n');
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + txt], {type: 'text/csv'})); a.download = 'prospectos-diplasa-' + hoyISO() + '.csv'; document.body.append(a); a.click(); a.remove();
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const fila = p => { const c = catProducto(p); return [p.id, p.nombre, p.tipo, p.tamano, p.telefono, p.calle, p.direccion, p.colonia, p.cp, p.lat ?? '', p.lng ?? '', p.maps || '',
+    (p.redes || []).map(x => x.u).concat(p.redExtra ? [p.redExtra] : []).join(' '), p.desc || '', nomCat(c.principal), nomCat(c.secundaria), p.cerrado ? 'sí' : '', p.score, ETAPAS[p.etapa], p.enviado || '', p.nota || ''].map(q).join(','); };
+  const txt = [COLS.join(',')].concat(S.prospectos.map(fila)).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + txt], {type: 'text/csv'})); a.download = 'prospectos-diplasa-' + hoyISO() + '.csv'; document.body.append(a); a.click(); a.remove();
 }
 
 /* ================= Render y eventos ================= */
@@ -432,7 +466,7 @@ app.addEventListener('change', e => {
   else if (t.id === 'fac') { leerForm(); S.form.factura = t.checked; }
   else if (t.dataset.set) { const v = Math.max(0, parseInt(t.value) || 0); if (v) S.cart[t.dataset.set] = v; else delete S.cart[t.dataset.set]; }
   else if (t.dataset.f !== undefined && t.tagName === 'SELECT') { S.filtros[t.dataset.f] = t.value; if (t.dataset.f === 'cp') S.filtros.calle = ''; }
-  else if (t.id === 'csv' && t.files[0]) { t.files[0].text().then(txt => { try { const n = importar(parseCSV(txt)); toast(n + ' prospectos nuevos importados.'); S.tab = 'lista'; render(); } catch (err) { toast('No se pudo leer el CSV. Revisa las columnas.'); } }); return; }
+  else if (t.id === 'csv' && t.files[0]) { t.files[0].text().then(txt => { try { const r = importar(parseCSV(txt)); toast(`${r.nuevos} nuevos, ${r.act} actualizados.`); S.tab = 'lista'; render(); } catch (err) { toast('No se pudo leer el CSV. Revisa las columnas.'); } }); return; }
   else { leerForm(); save(); return; }
   save(); render();
 });
