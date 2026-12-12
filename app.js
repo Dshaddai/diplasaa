@@ -34,6 +34,7 @@ const REGLAS_CAT = [
   [/hamburg|alitas|snack|papas|pizz|torta|sushi|china|japon|filipin|italian|deli/i, 'contenedores', 'bolsas'],
   [/marisc/i, 'contenedores', 'vasos'],
   [/natural|org[aá]nic|vegetarian/i, 'bolsas', 'contenedores'],
+  [/abarrot|tienda|miscel|carnic|fruter|verduler|mercado|tortiller|cremer|super/i, 'bolsas', 'rafia'],
   [/.*/, 'contenedores', 'vasos']
 ];
 const catProducto = p => { const r = REGLAS_CAT.find(([rx]) => rx.test(p.tipo + ' ' + p.nombre)); return {principal: p.catP || r[1], secundaria: p.catS || r[2]}; };
@@ -258,7 +259,7 @@ function hoy() {
     <div class="fb" style="margin-top:8px"><i style="width:${Math.min(100, yaHoy / S.cfg.porDia * 100)}%;background:var(--green)"></i></div></div>
   ${seguir.length ? `<h2 style="margin:16px 0 8px">Seguimientos pendientes (${seguir.length})</h2><div class="pros">${seguir.map(p => proCard(p, true)).join('')}</div>` : ''}
   <h2 style="margin:16px 0 8px">Para contactar hoy (${nuevos.length})</h2>
-  <div class="pros">${nuevos.map(p => proCard(p, true)).join('') || '<p class="muted">Ya cumpliste la meta de hoy, o no hay prospectos nuevos con teléfono. Importa otro código postal en “Ajustes e importar”.</p>'}</div>`;
+  <div class="pros">${nuevos.map(p => proCard(p, true)).join('') || '<p class="muted">Ya cumpliste la meta de hoy, o no hay prospectos nuevos con teléfono. Busca otro código postal en “Ajustes e importar”.</p>'}</div>`;
 }
 function lista() {
   const f = S.filtros, q = (f.q || '').toLowerCase();
@@ -338,9 +339,15 @@ function ajustes() {
     <p class="small">Usa {negocio}, {productos} y {link}. Los productos se eligen según el giro del negocio.</p>
     <label class="f" for="cBase">Dirección pública de la app (para el link con seguimiento)</label><input type="text" id="cBase" placeholder="${esc(location.origin + location.pathname)}" value="${esc(S.cfg.base)}">
     <button class="ok" data-a="guardarCfg" style="margin-top:12px">Guardar</button></div>
-  <div class="card" style="margin-top:12px"><h2>Importar otro código postal</h2>
+  <div class="card" style="margin-top:12px"><h2>Buscar negocios por código postal</h2>
+    <p class="small">Escribe el código postal y la app busca en Google Maps restaurantes, cafeterías, taquerías, fondas, panaderías, pollerías, neverías, juguerías, bares, mariscos, abarrotes, carnicerías, fruterías, tortillerías y mercados. Los agrega con ubicación, teléfono, web o redes y categoría de producto. Los que ya tienes no se repiten.</p>
+    <div class="row" style="margin-top:8px"><input type="text" id="bCP" inputmode="numeric" maxlength="5" placeholder="Ej. 68000" style="max-width:140px"><button class="ok" data-a="buscarCP">Buscar</button></div>
+    <label class="f" for="cClave">Clave de búsqueda</label><input type="password" id="cClave" value="${esc(S.cfg.clave || '')}" placeholder="La que pusiste en Vercel (CLAVE_BUSQUEDA)">
+    ${(S.cps || []).length ? `<h3 style="margin-top:12px">Códigos postales buscados</h3><div class="scroll"><table><thead><tr><th>CP</th><th>Fecha</th><th class="n">Encontrados</th><th class="n">Nuevos</th></tr></thead><tbody>${S.cps.slice().reverse().map(c => `<tr><td>${esc(c.cp)}</td><td>${esc(fmtFecha(c.f))}</td><td class="n">${c.enc}</td><td class="n">${c.nuevos}</td></tr>`).join('')}</tbody></table></div>` : ''}
+  </div>
+  <div class="card" style="margin-top:12px"><details><summary><b>Importar desde archivo (opcional)</b></summary>
     <p class="small">Archivo CSV con al menos: nombre, tipo, tamano, telefono, calle, direccion, colonia, cp. Opcionales: lat, lng, maps, redes, descripcion, cat_principal, cat_secundaria, etapa, nota. Los repetidos (mismo nombre y teléfono) no se duplican: se actualizan. El CSV de respaldo se puede volver a subir aquí para recuperar tu avance.</p>
-    <input type="file" id="csv" accept=".csv,text/csv"></div>
+    <input type="file" id="csv" accept=".csv,text/csv"></details></div>
   <div class="card" style="margin-top:12px"><h2>Respaldo</h2><div class="row"><button class="ghost" data-a="exportar">Descargar prospectos (CSV)</button><button class="ghost" data-a="reiniciar">Reiniciar prototipo</button></div></div>`;
 }
 function detalle(id) {
@@ -374,7 +381,7 @@ function parseCSV(txt) {
   return rows.filter(x => x.some(Boolean)).map(x => Object.fromEntries(h.map((k, i) => [k, (x[i] || '').trim()])));
 }
 // Columnas del respaldo: se exportan y se vuelven a importar sin perder información
-const COLS = ['id', 'nombre', 'tipo', 'tamano', 'telefono', 'calle', 'direccion', 'colonia', 'cp', 'lat', 'lng', 'maps', 'redes', 'descripcion', 'cat_principal', 'cat_secundaria', 'cerrado', 'prioridad', 'etapa', 'enviado', 'nota'];
+const COLS = ['id', 'nombre', 'tipo', 'tamano', 'telefono', 'calle', 'direccion', 'colonia', 'cp', 'lat', 'lng', 'maps', 'redes', 'descripcion', 'cat_principal', 'cat_secundaria', 'cerrado', 'prioridad', 'etapa', 'enviado', 'nota', 'gid'];
 const idCat = v => { if (!v) return ''; const x = v.trim().toLowerCase(); const c = CAT.cats.find(c => c.id === x || c.n.toLowerCase() === x); return c ? c.id : ''; };
 const tipoRed = u => /instagram/i.test(u) ? 'Instagram' : /facebook/i.test(u) ? 'Facebook' : /tiktok/i.test(u) ? 'TikTok' : 'Sitio web';
 function filaAProspecto(r, id) {
@@ -385,6 +392,7 @@ function filaAProspecto(r, id) {
     etapa: et >= 0 ? et : 0, hist: [], nota: r.nota || '', enviado: r.enviado || undefined};
   const cp = idCat(r.cat_principal), cs = idCat(r.cat_secundaria);
   if (cp) p.catP = cp; if (cs) p.catS = cs;
+  if (r.gid) p.gid = r.gid;
   if (/^(s[ií]|true|1|cerrado)$/i.test((r.cerrado || '').trim())) p.cerrado = true;
   return p;
 }
@@ -394,7 +402,7 @@ function importar(lista) {
   let nuevos = 0, act = 0, k = S.prospectos.length;
   for (const r of lista) {
     if (!r.nombre) continue;
-    const ex = porClave.get(clave(r));
+    const ex = porClave.get(clave(r)) || (r.gid && S.prospectos.find(p => p.gid === r.gid));
     if (ex) { // ya existe: se restauran avance y datos que traiga el respaldo
       const n = filaAProspecto(r, ex.id); let cambio = false;
       const actual = catProducto(ex);
@@ -413,10 +421,25 @@ function importar(lista) {
   S.prospectos.forEach(p => p.score = score(p));
   save(); return {nuevos, act};
 }
+async function buscarCP(btn) {
+  const cp = ($('bCP').value || '').trim();
+  if (!/^\d{5}$/.test(cp)) { toast('Escribe un código postal de 5 dígitos.'); return; }
+  S.cfg.clave = $('cClave').value.trim(); save();
+  btn.disabled = true; const txt = btn.textContent; btn.textContent = 'Buscando… (hasta 1 min)';
+  try {
+    const r = await fetch('api/buscar?cp=' + cp, {headers: {'x-clave': S.cfg.clave || ''}});
+    let j; try { j = await r.json(); } catch (e) { throw new Error('La búsqueda solo funciona en la página publicada en Vercel.'); }
+    if (!r.ok) throw new Error(j.error || 'No se pudo buscar.');
+    const res = importar(j.prospectos.map(p => ({...p, tamano: p.tamano})));
+    S.cps = (S.cps || []).concat({cp, f: new Date().toISOString(), enc: j.prospectos.length, nuevos: res.nuevos}); save();
+    toast(`CP ${cp}: ${j.prospectos.length} negocios, ${res.nuevos} nuevos.`);
+    S.tab = 'lista'; S.filtros = {...(S.filtros || {}), cp}; render();
+  } catch (e) { toast(e.message); btn.disabled = false; btn.textContent = txt; }
+}
 function exportar() {
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
   const fila = p => { const c = catProducto(p); return [p.id, p.nombre, p.tipo, p.tamano, p.telefono, p.calle, p.direccion, p.colonia, p.cp, p.lat ?? '', p.lng ?? '', p.maps || '',
-    (p.redes || []).map(x => x.u).concat(p.redExtra ? [p.redExtra] : []).join(' '), p.desc || '', nomCat(c.principal), nomCat(c.secundaria), p.cerrado ? 'sí' : '', p.score, ETAPAS[p.etapa], p.enviado || '', p.nota || ''].map(q).join(','); };
+    (p.redes || []).map(x => x.u).concat(p.redExtra ? [p.redExtra] : []).join(' '), p.desc || '', nomCat(c.principal), nomCat(c.secundaria), p.cerrado ? 'sí' : '', p.score, ETAPAS[p.etapa], p.enviado || '', p.nota || '', p.gid || ''].map(q).join(','); };
   const txt = [COLS.join(',')].concat(S.prospectos.map(fila)).join('\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + txt], {type: 'text/csv'})); a.download = 'prospectos-diplasa-' + hoyISO() + '.csv'; document.body.append(a); a.click(); a.remove();
 }
@@ -450,6 +473,7 @@ app.addEventListener('click', e => {
   else if (d.a === 'salir') { S.user = null; S.cart = {}; }
   else if (d.a === 'guardarCfg') { S.cfg.porDia = Math.max(1, +$('cDia').value || 20); S.cfg.plantilla = $('cTpl').value; S.cfg.base = $('cBase').value.trim(); toast('Ajustes guardados.'); }
   else if (d.a === 'exportar') { exportar(); return; }
+  else if (d.a === 'buscarCP') { buscarCP(b); return; }
   else if (d.a === 'reiniciar') { $('dlgBody').innerHTML = `<h2>¿Reiniciar el prototipo?</h2><p>Se borran pedidos, etapas y notas de este navegador y se vuelve a cargar la lista original.</p><div class="row"><button data-a="reiniciarSi" style="background:var(--red)">Sí, reiniciar</button><button class="ghost" data-a="cerrar">Cancelar</button></div>`; $('dlg').showModal(); return; }
   else return;
   save(); render();

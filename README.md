@@ -48,3 +48,18 @@ Taquería Ejemplo,Taquería,Chico,951 000 0000,Av. Ejemplo,Av. Ejemplo 123,Centr
 2. Notificación de pedido nuevo al celular del negocio.
 3. Fotos de productos y precios por mayoreo.
 4. Búsqueda automática de prospectos por código postal con la API de Google Places.
+
+## Búsqueda de negocios por código postal
+
+En Prospección → Ajustes e importar → "Buscar negocios por código postal". La búsqueda la hace `api/buscar.js` (función de Vercel) con Google Maps.
+
+Configuración (una sola vez):
+1. En https://console.cloud.google.com crea un proyecto, activa la facturación y habilita **Places API (New)** y **Geocoding API**.
+2. En "Credenciales" crea una **API key** y restríngela a esas dos APIs.
+3. En "Facturación → Presupuestos" pon un presupuesto con alerta (por ejemplo 10 USD) y en "Cuotas" limita Places API a ~1,000 solicitudes al mes, para no pagar nada.
+4. En Vercel → Settings → Environment Variables agrega:
+   - `GOOGLE_MAPS_API_KEY` = la llave
+   - `CLAVE_BUSQUEDA` = una palabra secreta (evita que otros usen tu cuota)
+5. Redeploy. En la app escribe la misma palabra en "Clave de búsqueda".
+
+Costo: cada código postal usa ~30–45 solicitudes de Text Search (Enterprise). Google da 1,000 gratis al mes por ese tipo de solicitud, alrededor de 20–30 códigos postales al mes sin costo.
