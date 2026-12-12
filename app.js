@@ -21,6 +21,25 @@ const SEGMENTOS = [
 ];
 const ICONOS = {vasos: ['VAS', '#1b4386'], tapas: ['TAP', '#2e6bd1'], contenedores: ['CONT', '#0e9f4f'], charolas: ['CHA', '#0b7a8a'], cubiertos: ['CUB', '#7a5bd6'], bolsas: ['BOL', '#d9822b'], rafia: ['RAF', '#a0522d'], empaque: ['EMP', '#5b6880'], papel: ['PAP', '#c0362c'], reposteria: ['REP', '#c2185b'], otros: ['OTR', '#5b6880']};
 
+/* Categoría de producto principal y secundaria según el giro del prospecto (mismas categorías que la Tienda) */
+const REGLAS_CAT = [
+  [/\bbar\b|cantina|botaner|club|cervecer|mezcaler|lounge/i, 'vasos', 'papel'],
+  [/helad|paleter|nieve/i, 'vasos', 'cubiertos'],
+  [/caf[eé]|\bt[eé]\b|tapioca|jugu|frapp|bistr/i, 'vasos', 'tapas'],
+  [/panad|pastel|reposter/i, 'bolsas', 'charolas'],
+  [/crep|postre/i, 'charolas', 'cubiertos'],
+  [/ensalad/i, 'contenedores', 'cubiertos'],
+  [/taquer|antojit|tlayuda|garnach|cenadur|tamal|barbacoa|birria/i, 'charolas', 'bolsas'],
+  [/pollo|rostic|asadero/i, 'contenedores', 'bolsas'],
+  [/hamburg|alitas|snack|papas|pizz|torta|sushi|china|japon|filipin|italian|deli/i, 'contenedores', 'bolsas'],
+  [/marisc/i, 'contenedores', 'vasos'],
+  [/natural|org[aá]nic|vegetarian/i, 'bolsas', 'contenedores'],
+  [/.*/, 'contenedores', 'vasos']
+];
+const catProducto = p => { const r = REGLAS_CAT.find(([rx]) => rx.test(p.tipo + ' ' + p.nombre)); return {principal: p.catP || r[1], secundaria: p.catS || r[2]}; };
+const nomCat = id => (CAT.cats.find(c => c.id === id) || {n: id}).n;
+const DIPLASA_GEO = [17.0365, -96.734]; // ubicación aproximada del local (confirmar)
+
 /* ================= Utilidades ================= */
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -55,7 +74,7 @@ function score(p) {
   return Math.max(0, Math.min(100, s));
 }
 function sugeridos(p, n = 3) {
-  const cats = segmento(p).cats;
+  const c = catProducto(p), cats = [c.principal, c.secundaria, ...segmento(p).cats.filter(x => x !== c.principal && x !== c.secundaria)];
   const out = [];
   for (const c of cats) { const x = CAT.productos.find(q => q.c === c && !out.includes(q)); if (x) out.push(x); if (out.length >= n) break; }
   return out;
@@ -76,7 +95,7 @@ const requiereSeguimiento = p => p.etapa === 1 && p.enviado && dias(p.enviado) >
 function colaHoy() {
   const yaHoy = S.prospectos.filter(p => p.enviado && p.enviado.slice(0, 10) === hoyISO()).length;
   const libres = Math.max(0, S.cfg.porDia - yaHoy);
-  const nuevos = S.prospectos.filter(p => p.etapa === 0 && p.telefono).sort((a, b) => b.score - a.score).slice(0, libres);
+  const nuevos = S.prospectos.filter(p => p.etapa === 0 && p.telefono && !p.cerrado).sort((a, b) => b.score - a.score).slice(0, libres);
   const seguir = S.prospectos.filter(requiereSeguimiento);
   return {yaHoy, nuevos, seguir};
 }
@@ -210,18 +229,28 @@ function vistaProspeccion() {
   const t = S.tab;
   return `<div class="row" style="justify-content:space-between"><h1>Prospección</h1><span class="small">${S.prospectos.length} prospectos · ${new Set(S.prospectos.map(p => p.cp)).size} código(s) postal(es)</span></div>
   <div class="tabs" role="group" aria-label="Secciones de prospección">
-    ${[['hoy', 'Hoy'], ['lista', 'Todos'], ['embudo', 'Efectividad'], ['ajustes', 'Ajustes e importar']].map(([k, n]) => `<button data-tab="${k}" aria-pressed="${t === k}">${n}</button>`).join('')}
-  </div>${t === 'hoy' ? hoy() : t === 'lista' ? lista() : t === 'embudo' ? embudo() : ajustes()}`;
+    ${[['hoy', 'Hoy'], ['lista', 'Todos'], ['mapa', 'Mapa'], ['embudo', 'Efectividad'], ['ajustes', 'Ajustes e importar']].map(([k, n]) => `<button data-tab="${k}" aria-pressed="${t === k}">${n}</button>`).join('')}
+  </div>${t === 'hoy' ? hoy() : t === 'lista' ? lista() : t === 'mapa' ? mapaHtml() : t === 'embudo' ? embudo() : ajustes()}`;
 }
 function proCard(p, conEnvio) {
   const late = requiereSeguimiento(p);
   return `<div class="card pro st${p.etapa}"><div>
     <h3>${esc(p.nombre)}</h3>
-    <div class="small">${esc(p.tipo)} · ${esc(p.calle)} · ${esc(p.colonia)} ${esc(p.cp)}</div>
-    <div class="meta"><span class="pill">${esc(p.tamano)}</span><span class="pill">${ETAPAS[p.etapa]}</span>${esCadena(p) ? '<span class="pill">Cadena</span>' : ''}${p.telefono ? '' : '<span class="pill">Sin teléfono: visitar</span>'}${late ? `<span class="pill late">Seguimiento: ${dias(p.enviado)} días sin respuesta</span>` : ''}</div>
+    <div class="small">${esc(p.tipo)} · ${esc(p.direccion || p.calle)}, ${esc(p.colonia)} ${esc(p.cp)} · <a href="${esc(verMapa(p))}" target="_blank" rel="noopener">Mapa</a></div>
+    ${p.desc ? `<p class="desc">${esc(p.desc)}</p>` : ''}
+    <div class="meta"><span class="pill catp">${esc(nomCat(catProducto(p).principal))}</span><span class="pill">${esc(p.tamano)}</span><span class="pill">${ETAPAS[p.etapa]}</span>${esCadena(p) ? '<span class="pill">Cadena</span>' : ''}${p.cerrado ? '<span class="pill late">Cerrado según Google</span>' : ''}${p.telefono ? '' : '<span class="pill">Sin teléfono: visitar</span>'}${late ? `<span class="pill late">Seguimiento: ${dias(p.enviado)} días sin respuesta</span>` : ''}</div>
+    <div class="small" style="margin-top:4px">Redes: ${redesHtml(p)}</div>
     <div class="act">${p.telefono && conEnvio ? `<a class="btn" href="${waLink(p.telefono, late ? 'Hola de nuevo, le escribimos de DIPLASA. ¿Pudo ver nuestro catálogo? ' + baseURL() + '?ref=' + p.id + '#tienda' : mensaje(p))}" target="_blank" rel="noopener" data-sent="${p.id}">${late ? 'Enviar seguimiento' : 'Enviar por WhatsApp'}</a>` : ''}
       <button class="ghost" data-ver="${p.id}">Detalle</button></div>
   </div><div class="score">${p.score}<small>prioridad</small></div></div>`;
+}
+const enc = encodeURIComponent;
+const comoLlegar = p => p.lat ? `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}` : `https://www.google.com/maps/search/?api=1&query=${enc(p.nombre + ' ' + p.direccion + ' Oaxaca')}`;
+const verMapa = p => p.maps || `https://www.google.com/maps/search/?api=1&query=${enc(p.nombre + ' ' + p.direccion + ' Oaxaca')}`;
+function redesHtml(p) {
+  const r = (p.redes || []).concat(p.redExtra ? [{t: /instagram/i.test(p.redExtra) ? 'Instagram' : /facebook/i.test(p.redExtra) ? 'Facebook' : 'Web', u: p.redExtra}] : []);
+  if (r.length) return r.map(x => `<a href="${esc(x.u)}" target="_blank" rel="noopener">${esc(x.t)}</a>`).join(' · ');
+  return `<span class="muted">Sin redes en Google:</span> <a href="https://www.facebook.com/search/top?q=${enc(p.nombre + ' Oaxaca')}" target="_blank" rel="noopener">buscar en Facebook</a> · <a href="https://www.google.com/search?q=${enc(p.nombre + ' Oaxaca instagram')}" target="_blank" rel="noopener">buscar Instagram</a>`;
 }
 function hoy() {
   const {yaHoy, nuevos, seguir} = colaHoy();
@@ -233,7 +262,7 @@ function hoy() {
 }
 function lista() {
   const f = S.filtros, q = (f.q || '').toLowerCase();
-  const L = S.prospectos.filter(p => (!q || (p.nombre + ' ' + p.tipo + ' ' + p.calle).toLowerCase().includes(q)) && (!f.cp || p.cp === f.cp) && (!f.tam || p.tamano === f.tam) && (!f.seg || segmento(p).id === f.seg) && (f.et === undefined || f.et === '' || p.etapa === +f.et) && (!f.calle || p.calle === f.calle))
+  const L = S.prospectos.filter(p => (!q || (p.nombre + ' ' + p.tipo + ' ' + p.calle).toLowerCase().includes(q)) && (!f.cp || p.cp === f.cp) && (!f.tam || p.tamano === f.tam) && (!f.seg || segmento(p).id === f.seg) && (!f.catp || catProducto(p).principal === f.catp) && (f.et === undefined || f.et === '' || p.etapa === +f.et) && (!f.calle || p.calle === f.calle))
     .sort((a, b) => f.orden === 'calle' ? a.calle.localeCompare(b.calle) || b.score - a.score : b.score - a.score);
   const opt = (arr, v) => arr.map(x => `<option value="${esc(x[0])}" ${String(v ?? '') === String(x[0]) ? 'selected' : ''}>${esc(x[1])}</option>`).join('');
   const cps = [...new Set(S.prospectos.map(p => p.cp))].sort(), calles = [...new Set(S.prospectos.filter(p => !f.cp || p.cp === f.cp).map(p => p.calle))].sort();
@@ -242,6 +271,7 @@ function lista() {
     <select data-f="cp" aria-label="Código postal"><option value="">Todos los C.P.</option>${opt(cps.map(c => [c, c]), f.cp)}</select>
     <select data-f="calle" aria-label="Calle"><option value="">Todas las calles</option>${opt(calles.map(c => [c, c]), f.calle)}</select>
     <select data-f="seg" aria-label="Giro"><option value="">Todos los giros</option>${opt(SEGMENTOS.map(s => [s.id, s.n]), f.seg)}</select>
+    <select data-f="catp" aria-label="Categoría de producto"><option value="">Todas las categorías de producto</option>${opt(CAT.cats.map(c => [c.id, c.n]).filter(([id]) => S.prospectos.some(p => catProducto(p).principal === id)), f.catp)}</select>
     <select data-f="tam" aria-label="Tamaño"><option value="">Todos los tamaños</option>${opt([['Chico', 'Chico'], ['Mediano', 'Mediano'], ['Grande', 'Grande']], f.tam)}</select>
     <select data-f="et" aria-label="Etapa"><option value="">Todas las etapas</option>${opt(ETAPAS.map((e, i) => [i, e]), f.et)}</select>
     <select data-f="orden" aria-label="Orden">${opt([['score', 'Ordenar por prioridad'], ['calle', 'Ordenar por calle (ruta)']], f.orden)}</select>
@@ -264,8 +294,42 @@ function embudo() {
   <div class="card"><h2 style="margin-bottom:12px">Embudo</h2><div class="funnel">${filas.map((f, i) => `<div class="fr"><span>${f.e}</span><div class="fb"><i style="width:${f.v / n * 100}%"></i></div><span>${f.v}${i ? ' · ' + tasa(filas[i - 1].v, f.v) : ''}</span></div>`).join('')}</div>
   <p class="small">El porcentaje de cada etapa es contra la etapa anterior. “No interesado”: ${P.filter(p => p.etapa === 6).length}.</p></div>
   <div class="card" style="margin-top:12px"><h2 style="margin-bottom:8px">Por giro</h2><div class="scroll"><table><thead><tr><th>Giro</th><th class="n">Prospectos</th><th class="n">Contactados</th><th class="n">Interés</th><th class="n">Clientes</th><th class="n">Venta</th></tr></thead><tbody>${grupos(p => segmento(p).id, k => SEGMENTOS.find(s => s.id === k).n)}</tbody></table></div></div>
+  <div class="card" style="margin-top:12px"><h2 style="margin-bottom:8px">Por categoría de producto</h2><div class="scroll"><table><thead><tr><th>Categoría</th><th class="n">Prospectos</th><th class="n">Contactados</th><th class="n">Interés</th><th class="n">Clientes</th><th class="n">Venta</th></tr></thead><tbody>${grupos(p => catProducto(p).principal, nomCat)}</tbody></table></div></div>
   <div class="card" style="margin-top:12px"><h2 style="margin-bottom:8px">Por tamaño</h2><div class="scroll"><table><thead><tr><th>Tamaño</th><th class="n">Prospectos</th><th class="n">Contactados</th><th class="n">Interés</th><th class="n">Clientes</th><th class="n">Venta</th></tr></thead><tbody>${grupos(p => p.tamano)}</tbody></table></div></div>
   <div class="card" style="margin-top:12px"><h2 style="margin-bottom:8px">Por código postal</h2><div class="scroll"><table><thead><tr><th>C.P.</th><th class="n">Prospectos</th><th class="n">Contactados</th><th class="n">Interés</th><th class="n">Clientes</th><th class="n">Venta</th></tr></thead><tbody>${grupos(p => p.cp)}</tbody></table></div></div>`;
+}
+function mapaHtml() {
+  const f = S.filtros;
+  return `<div class="filters"><select data-f="mcat" aria-label="Categoría"><option value="">Todas las categorías de producto</option>${CAT.cats.filter(c => S.prospectos.some(p => catProducto(p).principal === c.id)).map(c => `<option value="${c.id}" ${f.mcat === c.id ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select>
+   <select data-f="met" aria-label="Etapa"><option value="">Todas las etapas</option>${ETAPAS.map((e, i) => `<option value="${i}" ${String(f.met ?? '') === String(i) ? 'selected' : ''}>${e}</option>`).join('')}</select></div>
+   <div id="mapa" style="height:min(70vh,560px);border-radius:18px;overflow:hidden;border:1px solid var(--line)"><p class="muted" style="padding:20px">Cargando mapa…</p></div>
+   <div class="row small" style="margin-top:8px">${CAT.cats.filter(c => S.prospectos.some(p => catProducto(p).principal === c.id)).map(c => `<span><span class="dot" style="background:${(ICONOS[c.id] || ICONOS.otros)[1]}"></span>${esc(c.n)}</span>`).join('')}<span><span class="dot" style="background:#f5e11a;border:2px solid #1b4386"></span>DIPLASA (ubicación aproximada)</span></div>`;
+}
+let LMAP = null;
+function cargarLeaflet() {
+  if (window.L) return Promise.resolve();
+  return new Promise((ok, mal) => {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'assets/leaflet/leaflet.css'; document.head.append(css);
+    const s = document.createElement('script'); s.src = 'assets/leaflet/leaflet.js'; s.onload = ok; s.onerror = mal; document.head.append(s);
+  });
+}
+function dibujarMapa() {
+  const el = $('mapa'); if (!el) return;
+  cargarLeaflet().then(() => {
+    if (!$('mapa')) return;
+    el.innerHTML = '';
+    LMAP = L.map(el, {scrollWheelZoom: false});
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '&copy; OpenStreetMap'}).addTo(LMAP);
+    const f = S.filtros, pts = [];
+    S.prospectos.filter(p => p.lat && (!f.mcat || catProducto(p).principal === f.mcat) && (f.met === undefined || f.met === '' || p.etapa === +f.met)).forEach(p => {
+      const col = (ICONOS[catProducto(p).principal] || ICONOS.otros)[1];
+      L.circleMarker([p.lat, p.lng], {radius: p.tamano === 'Grande' ? 9 : p.tamano === 'Mediano' ? 7 : 5, color: '#fff', weight: 1.5, fillColor: col, fillOpacity: p.cerrado ? .3 : .9})
+        .bindPopup(`<b>${esc(p.nombre)}</b><br>${esc(p.tipo)} · ${esc(p.tamano)}<br>${esc(nomCat(catProducto(p).principal))} · ${ETAPAS[p.etapa]}<br><button data-ver="${p.id}" style="min-height:32px;margin-top:6px">Ver detalle</button>`).addTo(LMAP);
+      pts.push([p.lat, p.lng]);
+    });
+    L.circleMarker(DIPLASA_GEO, {radius: 10, color: '#1b4386', weight: 3, fillColor: '#f5e11a', fillOpacity: 1}).bindPopup('<b>DIPLASA</b><br>Ubicación aproximada').addTo(LMAP);
+    if (pts.length) LMAP.fitBounds(pts, {padding: [20, 20]}); else LMAP.setView(DIPLASA_GEO, 14);
+  }).catch(() => { el.innerHTML = '<p class="muted" style="padding:20px">No se pudo cargar el mapa. Revisa tu conexión.</p>'; });
 }
 function ajustes() {
   return `<div class="card"><h2>Mensaje y meta diaria</h2>
@@ -281,7 +345,17 @@ function ajustes() {
 }
 function detalle(id) {
   const p = S.prospectos.find(x => x.id === id), sug = sugeridos(p, 5);
-  $('dlgBody').innerHTML = `<h2>${esc(p.nombre)}</h2><p class="small">${esc(p.tipo)} · ${esc(p.direccion)}, ${esc(p.colonia)} ${esc(p.cp)} · ${esc(p.telefono || 'sin teléfono')}</p>
+  const cp = catProducto(p);
+  $('dlgBody').innerHTML = `<h2>${esc(p.nombre)}</h2><p class="small">${esc(p.tipo)} · ${esc(p.tamano)} · ${esc(p.telefono || 'sin teléfono')}${p.cerrado ? ' · <b class="late">Cerrado según Google</b>' : ''}</p>
+   <h3 style="margin-top:12px">A qué se dedica</h3><p style="margin:4px 0">${esc(p.desc || 'Sin descripción. Agrégala en notas después de la visita.')}</p>
+   <h3 style="margin-top:12px">Ubicación</h3><p style="margin:4px 0">${esc(p.direccion)}, ${esc(p.colonia)}, C.P. ${esc(p.cp)}, Oaxaca</p>
+   <p class="small" style="margin:0">${p.lat ? `Coordenadas: ${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}` : 'Sin coordenadas'}</p>
+   <div class="row" style="margin-top:6px"><a class="btn" href="${esc(verMapa(p))}" target="_blank" rel="noopener">Ver en Google Maps</a><a class="btn" style="background:var(--blue)" href="${esc(comoLlegar(p))}" target="_blank" rel="noopener">Cómo llegar</a></div>
+   <h3 style="margin-top:12px">Redes sociales y web</h3><p class="small" style="margin:4px 0">${redesHtml(p)}</p>
+   <label class="f" for="dRed">Agregar o corregir red social (link)</label><input type="text" id="dRed" value="${esc(p.redExtra || '')}" placeholder="https://facebook.com/…">
+   <h3 style="margin-top:12px">Categoría de producto</h3>
+   <div class="row"><select id="dCatP" aria-label="Categoría principal">${CAT.cats.map(c => `<option value="${c.id}" ${cp.principal === c.id ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select><select id="dCatS" aria-label="Categoría secundaria">${CAT.cats.map(c => `<option value="${c.id}" ${cp.secundaria === c.id ? 'selected' : ''}>${esc(c.n)}</option>`).join('')}</select></div>
+   <p class="small" style="margin:2px 0 0">Principal y secundaria. Se asignan por el giro; cámbialas si al visitarlo ves otra cosa.</p>
    <label class="f" for="dEt">Etapa</label><select id="dEt">${ETAPAS.map((e, i) => `<option value="${i}" ${p.etapa === i ? 'selected' : ''}>${e}</option>`).join('')}</select>
    <label class="f" for="dNota">Notas</label><textarea id="dNota" rows="3">${esc(p.nota || '')}</textarea>
    <h3 style="margin-top:14px">Productos sugeridos</h3><ul>${sug.map(x => `<li>${esc(x.n)} — ${esc(x.d)} · ${money(x.p)}</li>`).join('')}</ul>
@@ -303,7 +377,7 @@ function importar(lista) {
   const ya = new Set(S.prospectos.map(p => (p.nombre + '|' + tel52(p.telefono)).toLowerCase()));
   let n = 0, k = S.prospectos.length;
   for (const r of lista) { if (!r.nombre) continue; const key = (r.nombre + '|' + tel52(r.telefono)).toLowerCase(); if (ya.has(key)) continue; ya.add(key);
-    const p = {id: r.id || 'p' + String(++k).padStart(4, '0'), nombre: r.nombre, tipo: r.tipo || 'Restaurante', tamano: r.tamano || 'Chico', telefono: r.telefono || '', calle: r.calle || '', direccion: r.direccion || '', colonia: r.colonia || '', cp: r.cp || '', etapa: 0, hist: []};
+    const p = {id: r.id || 'p' + String(++k).padStart(4, '0'), nombre: r.nombre, tipo: r.tipo || 'Restaurante', tamano: r.tamano || 'Chico', telefono: r.telefono || '', calle: r.calle || '', direccion: r.direccion || '', colonia: r.colonia || '', cp: r.cp || '', desc: r.descripcion || r.desc || '', lat: parseFloat(r.lat) || null, lng: parseFloat(r.lng) || null, redes: r.redes ? [{t: /instagram/i.test(r.redes) ? 'Instagram' : /facebook/i.test(r.redes) ? 'Facebook' : 'Sitio web', u: r.redes}] : [], etapa: 0, hist: []};
     p.score = score(p); S.prospectos.push(p); n++; }
   save(); return n;
 }
@@ -318,7 +392,9 @@ function vista() { const h = location.hash.slice(1); return ['tienda', 'panel', 
 function render() {
   const v = vista();
   document.querySelectorAll('nav a').forEach(a => a.dataset.v === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  if (LMAP) { LMAP.remove(); LMAP = null; }
   $('app').innerHTML = v === 'tienda' ? vistaTienda() : v === 'panel' ? vistaPanel() : vistaProspeccion();
+  if (v === 'prospeccion' && S.tab === 'mapa') dibujarMapa();
   const nuevos = S.orders.filter(o => o.estado === 0).length; $('bNew').hidden = !nuevos; $('bNew').textContent = nuevos;
   const n = piezas(S.cart); $('bar').classList.toggle('on', v === 'tienda' && !!S.user && n > 0); $('barTxt').textContent = n + ' artículos · ' + money(totalItems(S.cart));
 }
@@ -347,7 +423,7 @@ app.addEventListener('click', e => {
 $('dlg').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) { if (e.target === $('dlg')) $('dlg').close(); return; }
   if (b.dataset.a === 'cerrar') $('dlg').close();
-  if (b.dataset.a === 'guardarPro') { const p = S.prospectos.find(x => x.id === b.dataset.id), et = +$('dEt').value; p.nota = $('dNota').value; if (et !== p.etapa) etapa(p, et); save(); $('dlg').close(); render(); toast('Prospecto actualizado.'); }
+  if (b.dataset.a === 'guardarPro') { const p = S.prospectos.find(x => x.id === b.dataset.id), et = +$('dEt').value; p.nota = $('dNota').value; p.redExtra = $('dRed').value.trim(); p.catP = $('dCatP').value; p.catS = $('dCatS').value; if (et !== p.etapa) etapa(p, et); save(); $('dlg').close(); render(); toast('Prospecto actualizado.'); }
   if (b.dataset.a === 'reiniciarSi') { try { localStorage.removeItem(KEY); } catch (err) {} location.reload(); }
 });
 app.addEventListener('change', e => {
@@ -389,6 +465,9 @@ Promise.all([fetch('data/catalogo.json').then(r => r.json()), fetch('data/prospe
     S.user = {negocio: 'Café La Esquina (ejemplo)', nombre: 'Cliente de ejemplo', tel: '9510000000', correo: 'ejemplo@correo.mx', promos: false, ref: null};
     S.orders.push({id: S.next++, cliente: S.user.negocio, tel: S.user.tel, correo: S.user.correo, items: Object.fromEntries(top.map((p, i) => [p.id, [3, 2, 4, 1][i]])), entrega: 'local', hora: ayer.toISOString(), pago: 'Transferencia', factura: false, estado: 3, creado: ayer.toISOString()});
   }
+  // Actualiza datos de Google (ubicación, descripción, redes) sin perder etapas ni notas
+  const porId = Object.fromEntries(S.prospectos.map(p => [p.id, p]));
+  for (const n of pros) { const p = porId[n.id]; if (p) Object.assign(p, {lat: n.lat, lng: n.lng, maps: n.maps, desc: n.desc, redes: n.redes, cerrado: n.cerrado, telefono: p.telefono || n.telefono}); else S.prospectos.push({...n, etapa: 0, hist: []}); }
   S.prospectos.forEach(p => p.score = score(p));
   save(); render();
 }).catch(() => { $('app').innerHTML = '<p class="card">No se pudo cargar el catálogo. Revisa que la carpeta data/ esté publicada junto con la página.</p>'; });
